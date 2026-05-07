@@ -1,0 +1,228 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  OPERATOR
+}
+
+enum SourceType {
+  NEWS
+  BOOK
+  MOVIE
+  DRAMA
+}
+
+enum ContentStatus {
+  DRAFT
+  SCRIPT_GENERATED
+  SCRIPT_APPROVED
+  TTS_GENERATED
+  VIDEO_RENDERED
+  UPLOAD_READY
+  UPLOADED
+  FAILED
+}
+
+enum WorkflowJobType {
+  COLLECT_SOURCE
+  GENERATE_SCRIPT
+  GENERATE_TTS
+  RENDER_VIDEO
+  UPLOAD_VIDEO
+}
+
+enum WorkflowJobStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+  CANCELED
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  role      Role     @default(OPERATOR)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  channelProfiles ChannelProfile[]
+  usageLogs       UsageLog[]
+}
+
+model ChannelProfile {
+  id                String       @id @default(cuid())
+  userId            String
+  name              String
+  description       String?
+  contentTypes      SourceType[]
+  defaultCategories String[]
+  tone              String
+  scriptStyle       String
+  targetDurationSec Int          @default(45)
+  videoTemplateKey  String?
+  isActive          Boolean      @default(true)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentItems ContentItem[]
+
+  @@index([userId])
+  @@index([isActive])
+}
+
+model SourceItem {
+  id           String     @id @default(cuid())
+  sourceType   SourceType
+  title        String
+  description  String?
+  sourceUrl    String?
+  thumbnailUrl String?
+  publishedAt  DateTime?
+  metadata     Json?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  contentItems ContentItem[]
+
+  @@index([sourceType])
+  @@index([publishedAt])
+}
+
+model ContentItem {
+  id               String        @id @default(cuid())
+  channelProfileId String
+  sourceItemId     String
+  title            String
+  status           ContentStatus @default(DRAFT)
+  script           String?
+  durationSec      Int?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  channelProfile ChannelProfile @relation(fields: [channelProfileId], references: [id], onDelete: Restrict)
+  sourceItem     SourceItem     @relation(fields: [sourceItemId], references: [id], onDelete: Restrict)
+  scriptVersions ScriptVersion[]
+  ttsAssets      TtsAsset[]
+  videoAssets    VideoAsset[]
+  usageLogs      UsageLog[]
+
+  @@index([channelProfileId])
+  @@index([sourceItemId])
+  @@index([status])
+}
+
+model ScriptVersion {
+  id            String   @id @default(cuid())
+  contentItemId String
+  version       Int
+  scriptText    String
+  prompt        String?
+  model         String?
+  createdAt     DateTime @default(now())
+
+  contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+
+  @@unique([contentItemId, version])
+  @@index([contentItemId])
+}
+
+model TtsAsset {
+  id            String   @id @default(cuid())
+  contentItemId String
+  provider      String
+  voice         String
+  audioUrl      String
+  durationSec   Int?
+  createdAt     DateTime @default(now())
+
+  contentItem ContentItem @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+
+  @@index([contentItemId])
+}
+
+model VideoTemplate {
+  id           String     @id @default(cuid())
+  name         String
+  sourceType   SourceType
+  key          String     @unique
+  layoutConfig Json
+  styleConfig  Json?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  videoAssets VideoAsset[]
+
+  @@index([sourceType])
+}
+
+model VideoAsset {
+  id            String   @id @default(cuid())
+  contentItemId String
+  templateId    String
+  videoUrl      String
+  thumbnailUrl  String?
+  durationSec   Int?
+  status        String   @default("CREATED")
+  createdAt     DateTime @default(now())
+
+  contentItem ContentItem   @relation(fields: [contentItemId], references: [id], onDelete: Cascade)
+  template    VideoTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+
+  @@index([contentItemId])
+  @@index([templateId])
+}
+
+model WorkflowJob {
+  id         String            @id @default(cuid())
+  type       WorkflowJobType
+  status     WorkflowJobStatus @default(PENDING)
+  input      Json?
+  output     Json?
+  error      String?
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  @@index([type])
+  @@index([status])
+}
+
+model UploadTarget {
+  id        String   @id @default(cuid())
+  name      String
+  platform  String
+  config    Json?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model UsageLog {
+  id            String   @id @default(cuid())
+  userId        String?
+  contentItemId String?
+  action        String
+  provider      String?
+  tokenUsage    Json?
+  cost          Decimal? @db.Decimal(10, 4)
+  createdAt     DateTime @default(now())
+
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  contentItem ContentItem? @relation(fields: [contentItemId], references: [id], onDelete: SetNull)
+
+  @@index([action])
+  @@index([createdAt])
+  @@index([userId])
+  @@index([contentItemId])
+}
